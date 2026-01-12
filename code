@@ -2,10 +2,9 @@
 # Part 1 
 # Setup ------------------------------------------------------------------------
 # Load packages
-library("tidyverse")   
-library("lubridate")   
-library("hms") 
-library("dplyr")
+library(tidyverse)   
+library(lubridate)   
+library(hms) 
 
 set.seed(2)
 
@@ -186,7 +185,7 @@ counts_daily %>%
   ) +
   theme_minimal()
 
-#Means
+
 
 hist(
   D1_mean * 60,
@@ -232,50 +231,10 @@ hist(
 q <- quantile(Ppd2_mean, probs = c(0.025, 0.975))
 abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
 
-#Std Dev
-hist(
-  D1_std * 60,
-  breaks = 30,
-  col = "steelblue",
-  border = "white",
-  main = "Distribution of Duration Type I Bootstrap Standard Deviations",
-  xlab = "Standard Deviation Duration Type I (minutes)"
-) #Duration type 1 bootstrap standard deviations
-q <- quantile(D1_std*60, probs = c(0.025, 0.975))
-abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
-
-hist(
-  D2_std * 60,
-  breaks = 30,
-  col = "darkred",
-  border = "white",
-  main = "Distribution of Duration Type II Bootstrap Standard Deviations",
-  xlab = "Standard Deviation Duration Type II (minutes)"
-) #Duration type 2 bootstrap standard deviations
-q <- quantile(D2_std*60, probs = c(0.025, 0.975))
-abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
-
-hist(
-  Ppd1_std,
-  breaks = 10,
-  col = "steelblue",
-  border = "white",
-  main = "Distribution of People Per Day Type I Bootstrap Standard Deviations",
-  xlab = "Standard Deviation People Per Day Type I"
-) #People per day type 1 bootstrap standard deviations
-q <- quantile(Ppd1_std, probs = c(0.025, 0.975))
-abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
-
-hist(
-  Ppd2_std,
-  breaks = 10,
-  col = "darkred",
-  border = "white",
-  main = "Distribution of People Per Day Type II Bootstrap Standard Deviations",
-  xlab = "Standard Deviation People Per Day Type II"
-) #People per day type 2 bootstrap standard deviations
-q <- quantile(Ppd2_std, probs = c(0.025, 0.975))
-abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+hist(D1_std*60) # Duration type 1 bootstrap standard deviations
+hist(D2_std*60) # Duration type 2 bootstrap bootstrap standard deviations
+hist(Ppd1_std) # People per day type 1 bootstrap bootstrap standard deviations
+hist(Ppd2_std) # People per day type 2 bootstrap bootstrap standard deviations
 
 # Monte Carlo simulation type 2 ------------------------------------------------
 N <- 1000 #Monte Carlo reps
@@ -339,7 +298,8 @@ coverage_vector_summary
 
 # Part 2 -----------------------------------------------------------------------
 
-set.seed(2)
+set.seed(400)
+base_seed <- 400
 
 # Variables ---------------------------------------------------------------
 
@@ -347,7 +307,7 @@ n_days     <- 30
 day_length <- 9 * 60  # minutes (08:00–17:00)
 
 slot_len_1 <- 30
-slot_len_2 <- 50
+slot_len_2 <- 45
 
 lambda1 <- Ppd1_mean
 lambda2 <- Ppd2_mean
@@ -536,8 +496,8 @@ all_new_results  <- vector("list", n_runs)
 all_old_results  <- vector("list", n_runs)
 
 for (r in 1:n_runs) {
-  sim_new <- run_des_new(1000 + r)
-  sim_old <- run_des_old(2000 + r)
+  sim_new <- run_des_new(base_seed + r)
+  sim_old <- run_des_old(base_seed + 10000 + r)
   
   sim_new$calls$run    <- r
   sim_old$calls$run    <- r
@@ -603,7 +563,55 @@ ggplot(util_compare,
   ) +
   theme_minimal()
 
-plot_data <- new_calls
+# old
+
+plot_data <- old_calls 
+example_run <- sample(unique(plot_data$run), 1)
+
+example_day <- plot_data %>%
+  filter(run == example_run, !is.na(appt_day)) %>%
+  distinct(appt_day) %>%
+  pull(appt_day) %>%
+  sample(1)
+
+calls_day <- plot_data %>%
+  filter(run == example_run, appt_day == example_day) %>%
+  mutate(
+    mri = factor(appt_mri),
+    type = factor(type),
+    slot_len = ifelse(type == 1, slot_len_1, slot_len_2),
+    planned_start  = slot_start,
+    planned_end    = slot_start + slot_len,
+    realised_start = start_real,
+    realised_end   = end_real
+  )
+
+plot_df <- bind_rows(
+  calls_day %>% transmute(mri, type, schedule = "Planned",
+                          start_min = planned_start, end_min = planned_end),
+  calls_day %>% transmute(mri, type, schedule = "Realised",
+                          start_min = realised_start, end_min = realised_end)
+) %>%
+  mutate(
+    start_time = as.POSIXct("2025-01-01 08:00:00") + start_min * 60,
+    end_time   = as.POSIXct("2025-01-01 08:00:00") + end_min   * 60
+  )
+
+ggplot(plot_df) +
+  geom_segment(aes(x = start_time, xend = end_time, y = mri, yend = mri, colour = type),
+               linewidth = 2) +
+  facet_wrap(~ schedule, ncol = 2) +
+  labs(
+    title = paste("Planned vs realised schedule | system = Old | run =", example_run, "| day =", example_day),
+    x = "Time",
+    y = "MRI",
+    colour = "Patient type"
+  ) +
+  theme_minimal()
+
+#new
+
+plot_data <- new_calls 
 example_run <- sample(unique(plot_data$run), 1)
 
 example_day <- plot_data %>%
