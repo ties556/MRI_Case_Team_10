@@ -1,0 +1,670 @@
+### Case study on scheduling MRI facilities
+# Part 1 
+# Setup ------------------------------------------------------------------------
+# Load packages
+library(tidyverse)   
+library(lubridate)   
+library(hms) 
+
+set.seed(2)
+
+# The dataset ------------------------------------------------------------------
+# Columns: Date, Time, Duration, PatientType
+# Date: Year-Month-Day , the data at which the call for an appointment was made; 
+# Time: decimal hours (e.g., 9:30 would be recorded as '9.5'), the time at which the call for an appointment was made;
+# Duration: in hours (0.5 meaning 30 minutes), the duration of the scan;
+# PatientType: Type 1 or Type 2, the type of patient needing the scan. 
+
+#Split the data frame one for type 1 and one for type 2 patients
+data <- read.csv("ScanRecords.csv", header = TRUE)
+
+data_type1 <- subset(data, PatientType=="Type 1")
+data_type2 <- subset(data, PatientType=="Type 2")
+
+# The two different types combined
+counts_daily <- data %>%
+  mutate(Date = as.Date(Date)) %>%
+  group_by(PatientType, Date) %>%
+  summarise(count = n(), .groups = "drop")
+
+
+# Make a summary matrix for the means
+summary_matrix_means <- matrix(nrow=4, ncol=4) # Used to collect the relevant statistics
+colnames(summary_matrix_means) <- c("Mean", "Standard Deviation", "2.5% Quantile", "97.5% Quantile")
+rownames(summary_matrix_means) <- c("Duration Type1 (D1_mean)", "Duration Type2 (D2_mean)", "Patients per day Type1 mean", "Patients per day Type2 mean")
+
+# Make a summary matrix for the standard deviation 
+summary_matrix_sd <- matrix(nrow=4, ncol=4) # Used to collect the relevant statistics
+colnames(summary_matrix_sd) <- c("Mean", "Standard Deviation", "2.5% Quantile", "97.5% Quantile")
+rownames(summary_matrix_sd) <- c("Duration Type1 (D1_std)", "Duration Type2 (D2_std)", "Patients per day Type1 std", "Patients per day Type2 std")
+
+B <- 10000 # Number of bootstrap samples
+
+# Type 1 -----------------------------------------------------------------------
+D1_mean <- numeric(B) # Vector to store the means of the bootstrap samples
+D1_std <- numeric(B) # Vector to store the standard deviations of the bootstrap samples
+
+# In the for loop, a decision can be made whether boot_sample is parametric or not by changing the #
+
+for (b in 1:B){
+  # boot_sample <- sample(data_type1$Duration, length(data_type1$Duration), replace = TRUE) # Non-parametric
+  boot_sample <- rnorm(length(data_type1$Duration), mean(data_type1$Duration), sd(data_type1$Duration)) # Parametric
+  D1_mean[b] <- mean(boot_sample)
+  D1_std[b] <- sd(boot_sample)
+}
+
+# Summary for the bootstrap means
+hist(D1_mean*60)
+summary_matrix_means[1,1] <- mean(D1_mean*60)
+summary_matrix_means[1,2] <- sd(D1_mean*60)
+summary_matrix_means[1,3] <- quantile(D1_mean*60, 0.025)
+summary_matrix_means[1,4] <- quantile(D1_mean*60, 0.975)
+summary_matrix_means
+
+# Summary for the bootstrap standard errors
+hist(D1_std*60)
+summary_matrix_sd[1,1] <- mean(D1_std*60)
+summary_matrix_sd[1,2] <- sd(D1_std*60)
+summary_matrix_sd[1,3] <- quantile(D1_std*60, 0.025)
+summary_matrix_sd[1,4] <- quantile(D1_std*60, 0.975)
+summary_matrix_sd
+
+
+# This is a bootstrap for the number of patients per day (Type 1)
+daily_counts_type1 <- data_type1 %>%
+  dplyr::group_by(Date) %>%
+  dplyr::summarise(patients_per_day = n())
+
+daily_counts_type1$patients_per_day # Vector with number of type 1 patients per day
+# In the 'for-loop', a decision can be made whether boot_sample is parametric or not by changing the #
+
+Ppd1_mean <- numeric(B) # Vector to store the bootstrap means of people per day for Type 1 patients
+Ppd1_std <- numeric(B) # Vector to store the bootstrap standard deviations of people per day for Type 1 patients
+
+for (b in 1:B){
+  #boot_sample <- sample(daily_counts_type1$patients_per_day, length(daily_counts_type1$patients_per_day), replace=TRUE) # Non-parametric
+  boot_sample <- rpois(length(daily_counts_type1$patients_per_day), lambda = mean(daily_counts_type1$patients_per_day)) # Parametric
+  Ppd1_mean[b] <- mean(boot_sample)
+  Ppd1_std[b] <- sd(boot_sample)
+}
+
+hist(Ppd1_mean)
+summary_matrix_means[3,1] <- mean(Ppd1_mean)
+summary_matrix_means[3,2] <- sd(Ppd1_mean)
+summary_matrix_means[3,3] <- quantile(Ppd1_mean, 0.025)
+summary_matrix_means[3,4] <- quantile(Ppd1_mean, 0.975)
+summary_matrix_means
+
+hist(Ppd1_std)
+summary_matrix_sd[3,1] <- mean(Ppd1_std)
+summary_matrix_sd[3,2] <- sd(Ppd1_std)
+summary_matrix_sd[3,3] <- quantile(Ppd1_std, 0.025)
+summary_matrix_sd[3,4] <- quantile(Ppd1_std, 0.975)
+summary_matrix_sd
+
+# Because mean of exponential distribution is 1/lambda
+mean_arrivals_type1 <- (1/Ppd1_mean)
+mean_arrivals_type1 <- (1/Ppd1_mean)
+hist(mean_arrivals_type1*9/24) # This is correct for the interpretation that it is per 24 hours
+quantile(mean_arrivals_type1, c(0.025,0.975))
+mean(mean_arrivals_type1*9)
+mean(mean_arrivals_type1*9/24)
+
+
+# Type 2 -----------------------------------------------------------------------
+
+# Here, the distribution is unknown, so non-parametric 
+D2_mean <- numeric(B)
+D2_std <- numeric(B)
+
+for (b in 1:B){
+  boot_sample <- sample(data_type2$Duration, length(data_type2$Duration), replace = TRUE) #non-paramteric
+  D2_mean[b] <- mean(boot_sample)
+  D2_std[b] <- sd(boot_sample)
+}
+
+hist(D2_mean*60)
+summary_matrix_means[2,1] <- mean(D2_mean*60)
+summary_matrix_means[2,2] <- sd(D2_mean*60)
+summary_matrix_means[2,3] <- quantile(D2_mean*60, 0.025)
+summary_matrix_means[2,4] <- quantile(D2_mean*60, 0.975)
+summary_matrix_means
+
+hist(D2_std*60)
+summary_matrix_sd[2,1] <- mean(D2_std*60)
+summary_matrix_sd[2,2] <- sd(D2_std*60)
+summary_matrix_sd[2,3] <- quantile(D2_std*60, 0.025)
+summary_matrix_sd[2,4] <- quantile(D2_std*60, 0.975)
+summary_matrix_sd
+
+# Get the number of patients per day
+daily_counts_type2 <- data_type2 %>%
+  dplyr::group_by(Date) %>%
+  dplyr::summarise(patients_per_day = n())
+
+daily_counts_type2$patients_per_day #vector with number of patients per day
+hist(daily_counts_type2$patients_per_day)
+Ppd2_mean <- numeric(B)
+Ppd2_std <- numeric(B)
+
+for (b in 1:B){
+  boot_sample <- sample(daily_counts_type2$patients_per_day, length(daily_counts_type2$patients_per_day), replace=TRUE) #non-parametric
+  Ppd2_mean[b] <- mean(boot_sample)
+  Ppd2_std[b] <- sd(boot_sample)
+}
+
+hist(Ppd2_mean)
+summary_matrix_means[4,1] <- mean(Ppd2_mean)
+summary_matrix_means[4,2] <- sd(Ppd2_mean)
+summary_matrix_means[4,3] <- quantile(Ppd2_mean, 0.025)
+summary_matrix_means[4,4] <- quantile(Ppd2_mean, 0.975)
+summary_matrix_means
+
+hist(Ppd2_std)
+summary_matrix_sd[4,1] <- mean(Ppd2_std)
+summary_matrix_sd[4,2] <- sd(Ppd2_std)
+summary_matrix_sd[4,3] <- quantile(Ppd2_std, 0.025)
+summary_matrix_sd[4,4] <- quantile(Ppd2_std, 0.975)
+summary_matrix_sd
+
+# Summary matrices -------------------------------------------------------------
+summary_matrix_means
+summary_matrix_sd
+
+# Histograms -------------------------------------------------------------------
+
+# Plot counts per day
+counts_daily %>%
+  ggplot(aes(x = Date, y = count, color = PatientType, group = PatientType)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Daily counts by patient type",
+    x = "Date",
+    y = "Patients per day"
+  ) +
+  theme_minimal()
+
+#Means
+
+hist(
+  D1_mean * 60,
+  breaks = 30,
+  col = "steelblue",
+  border = "white",
+  main = "Distribution of Duration Type I Bootstrap Means",
+  xlab = "Average Duration Type I (minutes)"
+) # Duration type 1 bootstrap means
+q <- quantile(D1_mean*60, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  D2_mean * 60,
+  breaks = 30,
+  col = "darkred",
+  border = "white",
+  main = "Distribution of Duration Type II Bootstrap Means",
+  xlab = "Average Duration Type II (minutes)"
+) # Duration type 2 bootstrap means
+q <- quantile(D2_mean*60, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  Ppd1_mean,
+  breaks = 10,
+  col = "steelblue",
+  border = "white",
+  main = "Distribution of People Per Day Type I Bootstrap Means",
+  xlab = "Average People Per Day Type I"
+) # People per day type 1 bootstrap means
+q <- quantile(Ppd1_mean, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  Ppd2_mean,
+  breaks = 10,
+  col = "darkred",
+  border = "white",
+  main = "Distribution of People Per Day Type II Bootstrap Means",
+  xlab = "Average People Per Day Type II"
+) # People per day type 2 bootstrap means
+q <- quantile(Ppd2_mean, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+#Std Dev
+hist(
+  D1_std * 60,
+  breaks = 30,
+  col = "steelblue",
+  border = "white",
+  main = "Distribution of Duration Type I Bootstrap Standard Deviations",
+  xlab = "Standard Deviation Duration Type I (minutes)"
+) #Duration type 1 bootstrap standard deviations
+q <- quantile(D1_std*60, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  D2_std * 60,
+  breaks = 30,
+  col = "darkred",
+  border = "white",
+  main = "Distribution of Duration Type II Bootstrap Standard Deviations",
+  xlab = "Standard Deviation Duration Type II (minutes)"
+) #Duration type 2 bootstrap standard deviations
+q <- quantile(D2_std*60, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  Ppd1_std,
+  breaks = 10,
+  col = "steelblue",
+  border = "white",
+  main = "Distribution of People Per Day Type I Bootstrap Standard Deviations",
+  xlab = "Standard Deviation People Per Day Type I"
+) #People per day type 1 bootstrap standard deviations
+q <- quantile(Ppd1_std, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+hist(
+  Ppd2_std,
+  breaks = 10,
+  col = "darkred",
+  border = "white",
+  main = "Distribution of People Per Day Type II Bootstrap Standard Deviations",
+  xlab = "Standard Deviation People Per Day Type II"
+) #People per day type 2 bootstrap standard deviations
+q <- quantile(Ppd2_std, probs = c(0.025, 0.975))
+abline(v = q[c(1, 2)], col = "darkgrey", lwd = 2, lty = 2)
+
+# Monte Carlo simulation type 2 ------------------------------------------------
+N <- 1000 #Monte Carlo reps
+C <- B #Bootstrap reps
+
+#Patients per day for type 2
+hist(daily_counts_type2$patients_per_day)
+
+k <- length(daily_counts_type2$patients_per_day)
+
+true_mean_p <- mean(daily_counts_type2$patients_per_day)
+true_sd_p <- sd(daily_counts_type2$patients_per_day)
+
+coverage_vector_ppd2 <- numeric(N)
+
+for (i in 1:N)
+  #mc_data <- rpois(k, true_mean_p){
+  mc_data <- rnorm(k, true_mean_p, true_sd_p)
+boot_means <- numeric(C)
+for (j in 1:C){
+  bootstrap_sample <- sample(mc_data, replace = TRUE)
+  boot_means[j] <- mean(bootstrap_sample)
+}
+ci_lower <- quantile(boot_means, 0.025)
+ci_upper <- quantile(boot_means, 0.975)
+coverage_vector_ppd2[i] <- as.numeric(true_mean_p >= ci_lower & true_mean_p <= ci_upper)
+
+coverage_ppd2 <- mean(coverage_vector_ppd2)
+coverage_ppd2
+
+#Duration for type 2 patients
+hist(data_type2$Duration)
+
+n <- length(data_type2$Duration)
+true_mean_d <- mean(data_type2$Duration)
+true_sd_d <- sd(data_type2$Duration)
+coverage_vector_d2 <- numeric(N)
+
+for (i in 1:N){
+  #mc_data <- rpois(k, true_mean_d)
+  mc_data <- rnorm(n, true_mean_d, true_sd_d)
+  boot_means <- numeric(C)
+  for (j in 1:C){
+    bootstrap_sample <- sample(mc_data, replace = TRUE)
+    boot_means[j] <- mean(bootstrap_sample)
+  }
+  ci_lower <- quantile(boot_means, 0.025)
+  ci_upper <- quantile(boot_means, 0.975)
+  coverage_vector_d2[i] <- as.numeric(true_mean_d >= ci_lower & true_mean_d <= ci_upper)
+}
+coverage_d2 <- mean(coverage_vector_d2)
+coverage_d2
+
+coverage_vector_summary <- c(
+  "Monte Carlo reps" = N,
+  "Bootstrap reps" = C,
+  "Coverage People per Day" = coverage_ppd2,
+  "Coverage Duration" = coverage_d2
+)
+coverage_vector_summary
+
+# Part 2 -----------------------------------------------------------------------
+
+set.seed(2)
+
+# Variables ---------------------------------------------------------------
+
+n_days     <- 30
+day_length <- 9 * 60  # minutes (08:00–17:00)
+
+slot_len_1 <- 30
+slot_len_2 <- 50
+
+lambda1 <- Ppd1_mean
+lambda2 <- Ppd2_mean
+
+mu1 <- mean(D1_mean * 60)
+sd1 <- mean(D1_std * 60)
+
+type2_durations_data <- D2_mean * 60
+
+service_time_type1 <- function(n = 1) pmax(0, rnorm(n, mean = mu1, sd = sd1))
+service_time_type2 <- function(n = 1) sample(type2_durations_data, size = n, replace = TRUE)
+
+slot_length <- function(type) ifelse(type == 1, slot_len_1, slot_len_2)
+
+# Helpers ----------------------------------------------------------------------
+
+generate_calls <- function() {
+  rows <- vector("list", n_days)
+  pid <- 0
+  
+  for (d in 1:n_days) {
+    n1 <- rpois(1, lambda1)
+    n2 <- rpois(1, lambda2)
+    
+    block <- list()
+    
+    if (n1 > 0) {
+      block[[length(block) + 1]] <- data.frame(
+        patient_id = (pid + 1):(pid + n1),
+        type = 1,
+        call_day = d
+      )
+      pid <- pid + n1
+    }
+    
+    if (n2 > 0) {
+      block[[length(block) + 1]] <- data.frame(
+        patient_id = (pid + 1):(pid + n2),
+        type = 2,
+        call_day = d
+      )
+      pid <- pid + n2
+    }
+    
+    if (length(block) > 0) rows[[d]] <- dplyr::bind_rows(block)
+  }
+  
+  calls <- dplyr::bind_rows(rows)
+  calls <- calls[order(calls$call_day, calls$patient_id), ]
+  rownames(calls) <- NULL
+  
+  calls
+}
+
+execute_day <- function(calls_day, day_length) {
+  # calls_day must already be ordered by slot_start
+  last_finish <- 0
+  total_busy <- 0
+  
+  start_real <- numeric(nrow(calls_day))
+  end_real <- numeric(nrow(calls_day))
+  
+  for (k in seq_len(nrow(calls_day))) {
+    sr <- max(calls_day$slot_start[k], last_finish)
+    er <- sr + calls_day$real_duration[k]
+    last_finish <- er
+    
+    start_real[k] <- sr
+    end_real[k] <- er
+    total_busy <- total_busy + calls_day$real_duration[k]
+  }
+  
+  list(
+    start_real = start_real,
+    end_real = end_real,
+    overtime = max(0, last_finish - day_length),
+    utilisation = total_busy / day_length
+  )
+}
+
+# Discrete Event Simulation ----------------------------------------------------
+
+run_des <- function(seed, system = c("new", "old")) {
+  system <- match.arg(system)
+  set.seed(seed)
+  
+  n_mri <- 2
+  max_days <- n_days + 60
+  planned_used_time <- matrix(0, nrow = max_days, ncol = n_mri)
+  
+  calls <- generate_calls()
+  
+  calls$appt_day   <- NA_integer_
+  calls$appt_mri   <- NA_integer_
+  calls$slot_start <- NA_real_
+  
+  for (i in seq_len(nrow(calls))) {
+    type <- calls$type[i]
+    slen <- slot_length(type)
+    
+    d <- calls$call_day[i] + 1
+    
+    repeat {
+      if (system == "new") {
+        candidate <- planned_used_time[d, ]
+        feasible  <- candidate + slen <= day_length
+        
+        if (any(feasible)) {
+          mri <- which(feasible)[which.min(candidate[feasible])]
+          start <- planned_used_time[d, mri]
+          planned_used_time[d, mri] <- start + slen
+          break
+        }
+      } else {
+        # old: Type 1 -> MRI 1, Type 2 -> MRI 2
+        mri <- if (type == 1) 1 else 2
+        start <- planned_used_time[d, mri]
+        
+        if (start + slen <= day_length) {
+          planned_used_time[d, mri] <- start + slen
+          break
+        }
+      }
+      
+      d <- d + 1
+      if (d > max_days) stop("Increase max_days; planning horizon exceeded.")
+    }
+    
+    calls$appt_day[i]   <- d
+    calls$appt_mri[i]   <- mri
+    calls$slot_start[i] <- start
+  }
+  
+  # Realised durations (vectorised)
+  calls$real_duration <- ifelse(
+    calls$type == 1,
+    service_time_type1(nrow(calls)),
+    service_time_type2(nrow(calls))
+  )
+  
+  calls$start_real <- NA_real_
+  calls$end_real   <- NA_real_
+  
+  results_list <- list()
+  idx <- 0
+  
+  for (d in 1:max(calls$appt_day)) {
+    for (m in 1:2) {
+      pts_idx <- which(calls$appt_day == d & calls$appt_mri == m)
+      if (length(pts_idx) == 0) next
+      
+      pts_idx <- pts_idx[order(calls$slot_start[pts_idx])]
+      
+      day_block <- calls[pts_idx, c("slot_start", "real_duration"), drop = FALSE]
+      exec <- execute_day(day_block, day_length)
+      
+      calls$start_real[pts_idx] <- exec$start_real
+      calls$end_real[pts_idx]   <- exec$end_real
+      
+      idx <- idx + 1
+      results_list[[idx]] <- data.frame(
+        day = d,
+        mri = m,
+        utilisation = exec$utilisation,
+        overtime = exec$overtime
+      )
+    }
+  }
+  
+  results <- dplyr::bind_rows(results_list)
+  calls$waiting <- calls$appt_day - calls$call_day
+  
+  list(calls = calls, results = results)
+}
+
+run_des_new <- function(seed) run_des(seed, system = "new")
+run_des_old <- function(seed) run_des(seed, system = "old")
+
+# 100 DES runs -----------------------------------------------------------------
+
+n_runs <- 100
+
+all_new_calls    <- vector("list", n_runs)
+all_old_calls    <- vector("list", n_runs)
+all_new_results  <- vector("list", n_runs)
+all_old_results  <- vector("list", n_runs)
+
+for (r in 1:n_runs) {
+  sim_new <- run_des_new(1000 + r)
+  sim_old <- run_des_old(2000 + r)
+  
+  sim_new$calls$run    <- r
+  sim_old$calls$run    <- r
+  sim_new$results$run  <- r
+  sim_old$results$run  <- r
+  
+  all_new_calls[[r]]   <- sim_new$calls
+  all_old_calls[[r]]   <- sim_old$calls
+  all_new_results[[r]] <- sim_new$results
+  all_old_results[[r]] <- sim_old$results
+}
+
+new_calls   <- bind_rows(all_new_calls)
+old_calls   <- bind_rows(all_old_calls)
+new_results <- bind_rows(all_new_results)
+old_results <- bind_rows(all_old_results)
+
+# Plots ------------------------------------------------------------------------
+
+waiting_compare <- bind_rows(
+  new_calls %>% mutate(system = "New"),
+  old_calls %>% mutate(system = "Old")
+)
+
+ggplot(waiting_compare,
+       aes(x = factor(type), y = waiting, fill = system)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Waiting Time Comparison (Old vs New System)",
+    x = "Patient Type",
+    y = "Waiting Time (days)",
+    fill = "System"
+  ) +
+  theme_minimal()
+
+overtime_compare <- bind_rows(
+  new_results %>% mutate(system = "New"),
+  old_results %>% mutate(system = "Old")
+)
+
+ggplot(overtime_compare,
+       aes(x = system, y = overtime, fill = system)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Daily Overtime Comparison (Old vs New System)",
+    x = "System",
+    y = "Overtime (minutes)"
+  ) +
+  theme_minimal()
+
+util_compare <- bind_rows(
+  new_results %>% mutate(system = "New"),
+  old_results %>% mutate(system = "Old")
+)
+
+ggplot(util_compare,
+       aes(x = system, y = utilisation, fill = system)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "MRI Utilisation Comparison (Old vs New System)",
+    x = "System",
+    y = "Utilisation (fraction of day busy)"
+  ) +
+  theme_minimal()
+
+plot_data <- new_calls
+example_run <- sample(unique(plot_data$run), 1)
+
+example_day <- plot_data %>%
+  filter(run == example_run, !is.na(appt_day)) %>%
+  distinct(appt_day) %>%
+  pull(appt_day) %>%
+  sample(1)
+
+calls_day <- plot_data %>%
+  filter(run == example_run, appt_day == example_day) %>%
+  mutate(
+    mri = factor(appt_mri),
+    type = factor(type),
+    slot_len = ifelse(type == 1, slot_len_1, slot_len_2),
+    planned_start  = slot_start,
+    planned_end    = slot_start + slot_len,
+    realised_start = start_real,
+    realised_end   = end_real
+  )
+
+plot_df <- bind_rows(
+  calls_day %>% transmute(mri, type, schedule = "Planned",
+                          start_min = planned_start, end_min = planned_end),
+  calls_day %>% transmute(mri, type, schedule = "Realised",
+                          start_min = realised_start, end_min = realised_end)
+) %>%
+  mutate(
+    start_time = as.POSIXct("2025-01-01 08:00:00") + start_min * 60,
+    end_time   = as.POSIXct("2025-01-01 08:00:00") + end_min   * 60
+  )
+
+ggplot(plot_df) +
+  geom_segment(aes(x = start_time, xend = end_time, y = mri, yend = mri, colour = type),
+               linewidth = 2) +
+  facet_wrap(~ schedule, ncol = 2) +
+  labs(
+    title = paste("Planned vs realised schedule | system = New | run =", example_run, "| day =", example_day),
+    x = "Time",
+    y = "MRI",
+    colour = "Patient type"
+  ) +
+  theme_minimal()
+
+# Summary table ----------------------------------------------------------------
+
+summary_table <- data.frame(
+  Metric = c("Mean waiting Type 1",
+             "Mean waiting Type 2",
+             "Mean daily overtime",
+             "Mean utilisation"),
+  Old_System = c(
+    mean(old_calls$waiting[old_calls$type == 1]),
+    mean(old_calls$waiting[old_calls$type == 2]),
+    mean(old_results$overtime),
+    mean(old_results$utilisation)
+  ),
+  New_System = c(
+    mean(new_calls$waiting[new_calls$type == 1]),
+    mean(new_calls$waiting[new_calls$type == 2]),
+    mean(new_results$overtime),
+    mean(new_results$utilisation)
+  )
+)
+
+print(summary_table)
