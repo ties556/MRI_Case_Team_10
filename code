@@ -2,9 +2,10 @@
 # Part 1 
 # Setup ------------------------------------------------------------------------
 # Load packages
-library(tidyverse)   
-library(lubridate)   
-library(hms) 
+library("tidyverse")   
+library("lubridate")   
+library("hms") 
+library("dplyr")
 
 set.seed(2)
 
